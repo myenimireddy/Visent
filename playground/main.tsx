@@ -46,7 +46,8 @@ function App() {
     const motion = createMotionScoreProcessor();
     const process = settings.mode === 'motion'
       ? (sample: Sample<number | null>) => sample.value === null ? [] : motion({ ...sample, value: sample.value })
-      : createCurlProcessor({ arm: settings.arm, ...curlRanges[settings.curlRange ?? 'full'], onPhase: setPhase });
+      : createCurlProcessor({ arm: settings.arm, ...curlRanges[settings.curlRange ?? 'full'],
+        trackingGraceMs: settings.trackingGraceMs, onPhase: setPhase });
     const engine = new Engine<Input, number | null, MotionEvent | CurlEvent>({
       source, createDetector, createProcessor: () => record<number | null, MotionEvent | CurlEvent>(process, onObservation),
     });
@@ -100,7 +101,8 @@ function App() {
     const element = video.current;
     if (!element) return;
     void withSession(async signal => {
-      const capture: Trace = { version: 1, mode, arm, curlRange: mode === 'curl' ? curlRange : undefined, samples: [] };
+      const capture: Trace = { version: 1, mode, arm, curlRange: mode === 'curl' ? curlRange : undefined,
+        trackingGraceMs: mode === 'curl' ? 250 : undefined, samples: [] };
       setTrace(undefined);
       setRecorded(0);
       setStatus(mode === 'curl' ? 'Loading pose model' : 'Waiting for camera');
@@ -151,7 +153,7 @@ function App() {
     extend: `Extend your arm to ${extended}° or more`,
     curl: `Curl to ${flexed}° or less`,
     lower: `Lower to ${extended}° or more to count the rep`,
-    'tracking-lost': 'Keep your shoulder, elbow, and wrist in view',
+    'tracking-lost': 'Turn sideways with your selected arm closest to the camera. Keep its shoulder, elbow, and wrist in view.',
   };
 
   const preview = status === 'Live' || status === 'Waiting for camera';

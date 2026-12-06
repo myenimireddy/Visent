@@ -12,6 +12,7 @@ export interface Trace {
   mode: Mode;
   arm: Arm;
   curlRange?: CurlRange;
+  trackingGraceMs?: number;
   /** Wall-clock time at the first recorded observation. */
   capturedAt?: string;
   samples: Sample<number | null>[];
@@ -27,6 +28,12 @@ export function parseTrace(text: string): Trace {
     || (trace.curlRange !== undefined && trace.curlRange !== 'full' && trace.curlRange !== 'shorter')) {
     throw new Error('Invalid Visent recording');
   }
+
+  const { trackingGraceMs } = trace;
+  if (trackingGraceMs !== undefined && (
+    typeof trackingGraceMs !== 'number' || !Number.isFinite(trackingGraceMs)
+    || trackingGraceMs < 0 || trackingGraceMs > 500
+  )) throw new Error('Invalid recording tracking grace period');
 
   const { capturedAt } = trace;
   if (capturedAt !== undefined) {
@@ -49,7 +56,7 @@ export function parseTrace(text: string): Trace {
     previous = timestamp;
     return { timestamp, value };
   });
-  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, capturedAt, samples };
+  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, trackingGraceMs, capturedAt, samples };
 }
 
 export function exampleTrace(mode: Mode, arm: Arm): Trace {

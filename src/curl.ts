@@ -17,6 +17,7 @@ export interface CurlOptions {
   readonly extended?: number;
   readonly flexed?: number;
   readonly maxGapMs?: number;
+  readonly trackingGraceMs?: number;
   readonly onPhase?: (phase: CurlPhase) => void;
 }
 
@@ -42,10 +43,14 @@ export function createCurlProcessor({
   extended = 145,
   flexed = 80,
   maxGapMs = 500,
+  trackingGraceMs = 0,
   onPhase,
 }: CurlOptions = {}): EventProcessor<number | null, CurlEvent> {
   if (!(0 <= flexed && flexed < extended && extended <= 180)) {
     throw new RangeError('Invalid curl angle thresholds');
+  }
+  if (!Number.isFinite(trackingGraceMs) || trackingGraceMs < 0 || trackingGraceMs > maxGapMs) {
+    throw new RangeError('Invalid curl tracking grace period');
   }
   const isExtended = (angle: number | null) => angle !== null && angle >= extended;
   const movement = sequence<number | null>({
@@ -57,9 +62,19 @@ export function createCurlProcessor({
   const phases = ['extend', 'curl', 'lower'] as const;
 
   let count = 0;
+  let lostAt: number | undefined;
   return sample => {
+    if (!tracked(sample.value)) {
+      lostAt ??= sample.timestamp;
+      if (sample.timestamp - lostAt >= trackingGraceMs) rule.reset();
+      onPhase?.('tracking-lost');
+      return [];
+    }
+
+    if (lostAt !== undefined && sample.timestamp - lostAt >= trackingGraceMs) rule.reset();
+    lostAt = undefined;
     const completed = rule.update(sample);
-    onPhase?.(tracked(sample.value) ? phases[movement.nextStep]! : 'tracking-lost');
+    onPhase?.(phases[movement.nextStep]!);
     return completed ? [{ type: 'rep.completed', count: ++count, arm }] : [];
   };
 }
