@@ -13,6 +13,7 @@ export interface Trace {
   arm: Arm;
   curlRange?: CurlRange;
   trackingGraceMs?: number;
+  confirmationMs?: number;
   /** Wall-clock time at the first recorded observation. */
   capturedAt?: string;
   samples: Sample<number | null>[];
@@ -35,6 +36,11 @@ export function parseTrace(text: string): Trace {
     || trackingGraceMs < 0 || trackingGraceMs > 500
   )) throw new Error('Invalid recording tracking grace period');
 
+  const { confirmationMs } = trace;
+  if (confirmationMs !== undefined && (
+    typeof confirmationMs !== 'number' || !Number.isFinite(confirmationMs) || confirmationMs < 0 || confirmationMs > 500
+  )) throw new Error('Invalid recording endpoint confirmation duration');
+
   const { capturedAt } = trace;
   if (capturedAt !== undefined) {
     const date = new Date(capturedAt);
@@ -56,10 +62,15 @@ export function parseTrace(text: string): Trace {
     previous = timestamp;
     return { timestamp, value };
   });
-  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, trackingGraceMs, capturedAt, samples };
+  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, trackingGraceMs, confirmationMs, capturedAt, samples };
 }
 
 export function exampleTrace(mode: Mode, arm: Arm): Trace {
   const values = mode === 'motion' ? [0, 0.09, 0.025, 0.007] : [172, 100, 45, 48, 105, 165, 85, 40, 115, 166];
-  return { version: 1, mode, arm, samples: values.map((value, index) => ({ timestamp: index * 180, value })) };
+  const samples = mode === 'motion'
+    ? values.map((value, index) => ({ timestamp: index * 180, value }))
+    : values.flatMap((value, index) => [
+      { timestamp: index * 220, value }, { timestamp: index * 220 + 100, value },
+    ]);
+  return { version: 1, mode, arm, confirmationMs: mode === 'curl' ? 100 : undefined, samples };
 }
