@@ -169,3 +169,27 @@ it('reports curl progress from the same sequence that counts reps', () => {
   ]);
   expect(events).toEqual([{ type: 'rep.completed', count: 1, arm: 'right' }]);
 });
+
+it('preserves a curl across a brief loss and resets when the grace period expires', () => {
+  const progress = vi.fn();
+  const process = createCurlProcessor({ trackingGraceMs: 250, onPhase: progress });
+  const samples = [
+    [0, 155], [100, 75], [120, null], [210, null], [260, 155],
+    [300, 75], [320, null], [570, null], [600, 155],
+    [650, 75], [670, null], [920, 155],
+  ] as const;
+  expect(samples.flatMap(([timestamp, value]) => process({ timestamp, value }))).toEqual([
+    { type: 'rep.completed', count: 1, arm: 'right' },
+  ]);
+  expect(progress).toHaveBeenCalledWith('tracking-lost');
+  expect(progress).toHaveBeenLastCalledWith('curl');
+  expect(() => createCurlProcessor({ trackingGraceMs: NaN })).toThrow(RangeError);
+  expect(() => createCurlProcessor({ trackingGraceMs: -1 })).toThrow(RangeError);
+  expect(() => createCurlProcessor({ trackingGraceMs: 501 })).toThrow(RangeError);
+});
+
+it('resets the generic rule when observations explicitly lose tracking', () => {
+  const rule = resetOnTrackingLoss(sustained<number>(() => true, 100), value => value !== 0, 500);
+  expect([1, 0, 1].map((value, index) => rule.update({ timestamp: index * 100, value })))
+    .toEqual([false, false, false]);
+});

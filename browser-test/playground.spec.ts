@@ -112,3 +112,20 @@ test('explains why a narrower curl is waiting and preserves the selected range o
   await expect(page.getByLabel('Range')).toHaveValue('shorter');
   await expect(page.locator('.events li span')).toHaveText(['400 ms']);
 });
+
+test('replays a short curl tracking dropout without changing legacy traces', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByLabel('Import JSON');
+  const samples = [155, 75, null, null, 155].map((value, index) => ({ timestamp: index * 100, value }));
+  const recording = { version: 1, mode: 'curl', arm: 'right', samples };
+  await input.setInputFiles({
+    name: 'legacy.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording)),
+  });
+  await expect(page.getByText('Curl to 80° or less')).toBeVisible();
+  await expect(page.locator('.events code')).toHaveCount(0);
+  await input.setInputFiles({
+    name: 'current.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...recording, trackingGraceMs: 250 })),
+  });
+  await expect(page.locator('.events code')).toHaveText(['rep.completed']);
+});
