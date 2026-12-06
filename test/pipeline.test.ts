@@ -158,3 +158,14 @@ describe('curl validation', () => {
     expect(elbowAngle(points, 'right')).toBeNull();
   });
 });
+
+it('reports curl progress from the same sequence that counts reps', () => {
+  const onPhase = vi.fn();
+  const process = createCurlProcessor({ extended: 135, flexed: 95, onPhase });
+  const events = [120, 140, 105, 90, null, 139, 89, 140].flatMap((value, index) =>
+    process({ timestamp: index * 100, value }));
+  expect(onPhase.mock.calls.flat()).toEqual([
+    'extend', 'curl', 'curl', 'lower', 'tracking-lost', 'curl', 'lower', 'curl',
+  ]);
+  expect(events).toEqual([{ type: 'rep.completed', count: 1, arm: 'right' }]);
+});

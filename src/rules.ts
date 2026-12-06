@@ -37,14 +37,19 @@ export interface SequenceOptions<Value> {
   readonly overlap?: boolean;
 }
 
+export interface SequenceRule<Value> extends Rule<Value> {
+  readonly nextStep: number;
+}
+
 /** Advances at most one step per sample and fires when the last step matches. */
-export function sequence<Value>({ steps, timeoutMs = Infinity, overlap = false }: SequenceOptions<Value>): Rule<Value> {
+export function sequence<Value>({ steps, timeoutMs = Infinity, overlap = false }: SequenceOptions<Value>): SequenceRule<Value> {
   if (steps.length < 2 || !(timeoutMs > 0)) throw new RangeError('Invalid sequence');
 
   let index = 0;
   let started = 0;
   function reset() { index = 0; }
   return {
+    get nextStep() { return index; },
     reset,
     update({ timestamp, value }) {
       if (index > 0 && timestamp - started > timeoutMs) reset();

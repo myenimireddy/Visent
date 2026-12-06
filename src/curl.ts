@@ -10,11 +10,14 @@ export interface Landmark {
 }
 export type CurlEvent = { readonly type: 'rep.completed'; readonly count: number; readonly arm: Arm };
 
+export type CurlPhase = 'extend' | 'curl' | 'lower' | 'tracking-lost';
+
 export interface CurlOptions {
   readonly arm?: Arm;
   readonly extended?: number;
   readonly flexed?: number;
   readonly maxGapMs?: number;
+  readonly onPhase?: (phase: CurlPhase) => void;
 }
 
 /** Computes elbow flexion from MediaPipe-compatible world landmark coordinates. */
@@ -39,16 +42,24 @@ export function createCurlProcessor({
   extended = 145,
   flexed = 80,
   maxGapMs = 500,
+  onPhase,
 }: CurlOptions = {}): EventProcessor<number | null, CurlEvent> {
   if (!(0 <= flexed && flexed < extended && extended <= 180)) {
     throw new RangeError('Invalid curl angle thresholds');
   }
   const isExtended = (angle: number | null) => angle !== null && angle >= extended;
-  const rule = resetOnTrackingLoss(sequence<number | null>({
+  const movement = sequence<number | null>({
     steps: [isExtended, angle => angle !== null && angle <= flexed, isExtended],
     overlap: true,
-  }), angle => angle !== null && Number.isFinite(angle) && angle >= 0 && angle <= 180, maxGapMs);
+  });
+  const tracked = (angle: number | null) => angle !== null && Number.isFinite(angle) && angle >= 0 && angle <= 180;
+  const rule = resetOnTrackingLoss(movement, tracked, maxGapMs);
+  const phases = ['extend', 'curl', 'lower'] as const;
 
   let count = 0;
-  return sample => rule.update(sample) ? [{ type: 'rep.completed', count: ++count, arm }] : [];
+  return sample => {
+    const completed = rule.update(sample);
+    onPhase?.(tracked(sample.value) ? phases[movement.nextStep]! : 'tracking-lost');
+    return completed ? [{ type: 'rep.completed', count: ++count, arm }] : [];
+  };
 }

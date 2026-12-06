@@ -82,3 +82,27 @@ test('shows denied camera permissions and leaves controls usable', async ({ page
   await expect(page.getByRole('alert')).toHaveText('Camera access denied');
   await expect(page.getByRole('button', { name: 'Start camera' })).toBeEnabled();
 });
+
+test('explains why a narrower curl is waiting and preserves the selected range on replay', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByLabel('Import JSON');
+  const samples = [140, 105, 90, 105, 140].map((value, index) => ({ value, timestamp: index * 100 }));
+  const recording = { version: 1, mode: 'curl', arm: 'right', samples };
+
+  await input.setInputFiles({
+    name: 'full.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording)),
+  });
+  await expect(page.getByText('Extend your arm to 145° or more')).toBeVisible();
+  await expect(page.locator('.events code')).toHaveCount(0);
+
+  await input.setInputFiles({
+    name: 'shorter.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...recording, curlRange: 'shorter' })),
+  });
+  await expect(page.getByLabel('Range')).toHaveValue('shorter');
+  await expect(page.locator('.events code')).toHaveText(['rep.completed']);
+  await page.getByLabel('Range').selectOption('full');
+  await page.getByRole('button', { name: 'Replay recording' }).click();
+  await expect(page.getByLabel('Range')).toHaveValue('shorter');
+  await expect(page.locator('.events li span')).toHaveText(['400 ms']);
+});

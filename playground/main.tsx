@@ -4,10 +4,10 @@ import {
   camera, createCurlProcessor, createMotionScoreProcessor, createVideoMotionDetector, Engine,
   passthrough, record, replay,
 } from '../src/index.js';
-import type { Arm, CurlEvent, Detector, MotionEvent, Sample, Source, VisentEvent } from '../src/index.js';
+import type { Arm, CurlEvent, CurlPhase, Detector, MotionEvent, Sample, Source, VisentEvent } from '../src/index.js';
 import { createPoseDetector } from './pose.js';
-import { exampleTrace, parseTrace, sampleLimit } from './trace.js';
-import type { Mode, Trace } from './trace.js';
+import { curlRanges, exampleTrace, parseTrace, sampleLimit } from './trace.js';
+import type { CurlRange, Mode, Trace } from './trace.js';
 import './style.css';
 
 type PlaygroundEvent = VisentEvent<MotionEvent | CurlEvent>;
@@ -15,6 +15,8 @@ type PlaygroundEvent = VisentEvent<MotionEvent | CurlEvent>;
 function App() {
   const [mode, setMode] = useState<Mode>('motion');
   const [arm, setArm] = useState<Arm>('right');
+  const [curlRange, setCurlRange] = useState<CurlRange>('full');
+  const [phase, setPhase] = useState<CurlPhase>();
   const [status, setStatus] = useState('Idle');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -36,15 +38,14 @@ function App() {
   async function run<Input>(
     source: Source<Input>,
     createDetector: () => Detector<Input, number | null>,
-    currentMode: Mode,
-    currentArm: Arm,
+    settings: Pick<Trace, 'mode' | 'arm' | 'curlRange'>,
     signal: AbortSignal,
     onObservation: (sample: Sample<number | null>) => void,
   ) {
     const motion = createMotionScoreProcessor();
-    const process = currentMode === 'motion'
+    const process = settings.mode === 'motion'
       ? (sample: Sample<number | null>) => sample.value === null ? [] : motion({ ...sample, value: sample.value })
-      : createCurlProcessor({ arm: currentArm });
+      : createCurlProcessor({ arm: settings.arm, ...curlRanges[settings.curlRange ?? 'full'], onPhase: setPhase });
     const engine = new Engine<Input, number | null, MotionEvent | CurlEvent>({
       source, createDetector, createProcessor: () => record<number | null, MotionEvent | CurlEvent>(process, onObservation),
     });
@@ -82,6 +83,7 @@ function App() {
   function clearResults() {
     setLatest(undefined);
     setMoving(false);
+    setPhase(undefined);
     setCount(0);
     setEvents([]);
   }
@@ -90,7 +92,7 @@ function App() {
     const element = video.current;
     if (!element) return;
     void withSession(async signal => {
-      const capture: Trace = { version: 1, mode, arm, samples: [] };
+      const capture: Trace = { version: 1, mode, arm, curlRange: mode === 'curl' ? curlRange : undefined, samples: [] };
       setTrace(undefined);
       setRecorded(0);
       setStatus(mode === 'curl' ? 'Loading pose model' : 'Waiting for camera');
@@ -99,7 +101,7 @@ function App() {
         if (signal.aborted) return;
         setStatus('Waiting for camera');
         const detector = pose ? { detect: pose.detect } : createVideoMotionDetector();
-        await run(camera({ video: element }), () => detector, mode, arm, signal, sample => {
+        await run(camera({ video: element }), () => detector, capture, signal, sample => {
           setStatus('Live');
           setLatest(sample.value);
           if (capture.samples.length < sampleLimit) {
@@ -117,9 +119,10 @@ function App() {
   function playTrace(recording: Trace) {
     setMode(recording.mode);
     setArm(recording.arm);
+    setCurlRange(recording.curlRange ?? 'full');
     void withSession(async signal => {
       setStatus('Replaying');
-      await run(replay(recording.samples), passthrough<number | null>, recording.mode, recording.arm,
+      await run(replay(recording.samples), passthrough<number | null>, recording,
         signal, sample => setLatest(sample.value));
     });
   }
@@ -133,6 +136,14 @@ function App() {
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+
+  const { extended, flexed } = curlRanges[curlRange];
+  const curlPrompt = {
+    extend: `Extend your arm to ${extended}° or more`,
+    curl: `Curl to ${flexed}° or less`,
+    lower: `Lower to ${extended}° or more to count the rep`,
+    'tracking-lost': 'Keep your shoulder, elbow, and wrist in view',
+  };
 
   const preview = status === 'Live' || status === 'Waiting for camera';
   return (
@@ -165,8 +176,14 @@ function App() {
             {mode === 'curl' && <label>Arm <select value={arm} disabled={busy} onChange={event => { setArm(event.target.value as Arm); clearResults(); }}>
               <option value="right">Right</option><option value="left">Left</option>
             </select></label>}
+            {mode === 'curl' && <label>Range <select value={curlRange} disabled={busy} onChange={event => {
+              setCurlRange(event.target.value as CurlRange);
+              clearResults();
+            }}>
+              <option value="full">Full</option><option value="shorter">Shorter</option>
+            </select></label>}
           </div>
-          {mode === 'curl' && <p className="hint">Keep your selected shoulder, elbow, and wrist in view. Start with your arm extended.</p>}
+          {mode === 'curl' && <p className="hint">Full range uses 145° extension and 80° flexion. Shorter range uses 135° and 95°.</p>}
           {error && <p className="error" role="alert">{error}</p>}
         </section>
 
@@ -176,6 +193,7 @@ function App() {
             <strong>{mode === 'motion' ? latest == null ? '—' : `${(latest * 100).toFixed(1)}%` : count}</strong>
             <small>{mode === 'motion' ? moving ? 'Motion detected' : 'Still'
               : latest === undefined ? 'Elbow angle —' : latest === null ? 'Tracking lost' : `Elbow angle ${Math.round(latest)}°`}</small>
+            {mode === 'curl' && phase && <small aria-live="polite">{curlPrompt[phase]}</small>}
           </section>
           <section className="panel event-panel">
             <h2>Events</h2>
@@ -188,7 +206,7 @@ function App() {
         <section className="panel recordings">
           <div><h2>Observation recording</h2><p>{recorded ? `${recorded.toLocaleString()} samples${recorded === sampleLimit ? ' · limit reached' : ''}` : 'Camera sessions record scores or elbow angles.'}</p></div>
           <div className="record-actions">
-            <button disabled={busy} onClick={() => playTrace(exampleTrace(mode, arm))}>Replay example</button>
+            <button disabled={busy} onClick={() => playTrace({ ...exampleTrace(mode, arm), curlRange })}>Replay example</button>
             <button disabled={busy || !trace} onClick={() => { if (trace) playTrace(trace); }}>Replay recording</button>
             <button disabled={busy || !trace} onClick={download}>Export JSON</button>
             <label className={busy ? 'file disabled' : 'file'}>Import JSON<input type="file" accept=".json,application/json" aria-label="Import JSON" disabled={busy}

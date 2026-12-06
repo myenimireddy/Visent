@@ -1,10 +1,17 @@
 import type { Arm, Sample } from '../src/index.js';
 
+export const curlRanges = {
+  full: { extended: 145, flexed: 80 },
+  shorter: { extended: 135, flexed: 95 },
+} as const;
+export type CurlRange = keyof typeof curlRanges;
+
 export type Mode = 'motion' | 'curl';
 export interface Trace {
   version: 1;
   mode: Mode;
   arm: Arm;
+  curlRange?: CurlRange;
   samples: Sample<number | null>[];
 }
 
@@ -14,7 +21,8 @@ export function parseTrace(text: string): Trace {
   const trace = JSON.parse(text) as Partial<Trace> | null;
   if (!trace || trace.version !== 1 || (trace.mode !== 'motion' && trace.mode !== 'curl')
     || (trace.arm !== 'right' && trace.arm !== 'left') || !Array.isArray(trace.samples)
-    || trace.samples.length > sampleLimit) {
+    || trace.samples.length > sampleLimit
+    || (trace.curlRange !== undefined && trace.curlRange !== 'full' && trace.curlRange !== 'shorter')) {
     throw new Error('Invalid Visent recording');
   }
 
@@ -31,7 +39,7 @@ export function parseTrace(text: string): Trace {
     previous = timestamp;
     return { timestamp, value };
   });
-  return { version: 1, mode: trace.mode, arm: trace.arm, samples };
+  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, samples };
 }
 
 export function exampleTrace(mode: Mode, arm: Arm): Trace {
