@@ -1,3 +1,8 @@
 node_modules/
 dist/
 coverage/
+.cache/
+dist-playground/
+playground/public/pose/
+playwright-report/
+test-results/
