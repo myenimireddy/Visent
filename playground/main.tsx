@@ -10,7 +10,8 @@ import { curlRanges, exampleTrace, parseTrace, sampleLimit } from './trace.js';
 import type { CurlRange, Mode, Trace } from './trace.js';
 import './style.css';
 
-type PlaygroundEvent = VisentEvent<MotionEvent | CurlEvent>;
+type PlaygroundEvent = VisentEvent<MotionEvent | CurlEvent> & { wallTime?: Date };
+const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'medium' });
 
 function App() {
   const [mode, setMode] = useState<Mode>('motion');
@@ -38,7 +39,7 @@ function App() {
   async function run<Input>(
     source: Source<Input>,
     createDetector: () => Detector<Input, number | null>,
-    settings: Pick<Trace, 'mode' | 'arm' | 'curlRange'>,
+    settings: Trace,
     signal: AbortSignal,
     onObservation: (sample: Sample<number | null>) => void,
   ) {
@@ -49,9 +50,16 @@ function App() {
     const engine = new Engine<Input, number | null, MotionEvent | CurlEvent>({
       source, createDetector, createProcessor: () => record<number | null, MotionEvent | CurlEvent>(process, onObservation),
     });
-    engine.on('motion.started', event => { setMoving(true); append(event); });
-    engine.on('motion.ended', event => { setMoving(false); append(event); });
-    engine.on('rep.completed', event => { setCount(event.count); append(event); });
+    function appendWithTime(event: VisentEvent<MotionEvent | CurlEvent>) {
+      const first = settings.samples[0];
+      const wallTime = settings.capturedAt && first
+        ? new Date(Date.parse(settings.capturedAt) + (event.timestamp - first.timestamp))
+        : undefined;
+      append({ ...event, wallTime: wallTime && Number.isFinite(wallTime.getTime()) ? wallTime : undefined });
+    }
+    engine.on('motion.started', event => { setMoving(true); appendWithTime(event); });
+    engine.on('motion.ended', event => { setMoving(false); appendWithTime(event); });
+    engine.on('rep.completed', event => { setCount(event.count); appendWithTime(event); });
 
     const stop = () => { void engine.stop(); };
     signal.addEventListener('abort', stop, { once: true });
@@ -104,6 +112,7 @@ function App() {
         await run(camera({ video: element }), () => detector, capture, signal, sample => {
           setStatus('Live');
           setLatest(sample.value);
+          capture.capturedAt ??= new Date().toISOString();
           if (capture.samples.length < sampleLimit) {
             capture.samples.push(sample);
             setRecorded(capture.samples.length);
@@ -198,7 +207,8 @@ function App() {
           <section className="panel event-panel">
             <h2>Events</h2>
             {events.length === 0 ? <p className="empty">Waiting for events.</p> : <ol className="events">
-              {events.map((event, index) => <li key={index}><code>{event.type}</code><span>{Math.round(event.timestamp)} ms</span></li>)}
+              {events.map((event, index) => <li key={index}><code>{event.type}</code><span>{Math.round(event.timestamp)} ms</span>
+                {event.wallTime && <time dateTime={event.wallTime.toISOString()}>{dateFormat.format(event.wallTime)}</time>}</li>)}
             </ol>}
           </section>
         </div>

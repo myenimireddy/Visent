@@ -12,6 +12,8 @@ export interface Trace {
   mode: Mode;
   arm: Arm;
   curlRange?: CurlRange;
+  /** Wall-clock time at the first recorded observation. */
+  capturedAt?: string;
   samples: Sample<number | null>[];
 }
 
@@ -24,6 +26,14 @@ export function parseTrace(text: string): Trace {
     || trace.samples.length > sampleLimit
     || (trace.curlRange !== undefined && trace.curlRange !== 'full' && trace.curlRange !== 'shorter')) {
     throw new Error('Invalid Visent recording');
+  }
+
+  const { capturedAt } = trace;
+  if (capturedAt !== undefined) {
+    const date = new Date(capturedAt);
+    if (typeof capturedAt !== 'string' || !Number.isFinite(date.getTime()) || date.toISOString() !== capturedAt) {
+      throw new Error('Invalid recording capture date');
+    }
   }
 
   let previous = -Infinity;
@@ -39,7 +49,7 @@ export function parseTrace(text: string): Trace {
     previous = timestamp;
     return { timestamp, value };
   });
-  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, samples };
+  return { version: 1, mode: trace.mode, arm: trace.arm, curlRange: trace.curlRange, capturedAt, samples };
 }
 
 export function exampleTrace(mode: Mode, arm: Arm): Trace {

@@ -71,9 +71,10 @@ button.primary:hover:not(:disabled) { background: #d1ffad; }
 .metrics strong { font-size: 48px; line-height: 1; letter-spacing: -.06em; color: var(--accent); font-variant-numeric: tabular-nums; }
 .empty { padding-top: 12px; }
 .events { padding: 0; margin: 12px 0 0; list-style: none; max-height: 235px; overflow: auto; }
-.events li { display: flex; justify-content: space-between; gap: 6px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.events li { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .events code { color: var(--accent); }
-.events span { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.events time { grid-column: 1 / -1; }
+.events span, .events time { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .recordings { grid-column: 1 / -1; }
 .recordings p { margin-top: 3px; }
 .file { position: relative; }
