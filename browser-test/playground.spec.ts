@@ -129,3 +129,21 @@ test('replays a short curl tracking dropout without changing legacy traces', asy
   });
   await expect(page.locator('.events code')).toHaveText(['rep.completed']);
 });
+
+test('counts a curl only after a stable return despite angle spikes', async ({ page }) => {
+  await page.goto('/');
+  const samples = [
+    [0, 160], [100, 160], [200, 75], [300, 75],
+    [350, 153], [390, 75], [440, 155], [540, 155],
+    [580, 75], [620, 155], [720, 155],
+  ].map(([timestamp, value]) => ({ timestamp, value }));
+  await page.getByLabel('Import JSON').setInputFiles({
+    name: 'angle-spikes.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      version: 1, mode: 'curl', arm: 'right', confirmationMs: 100, samples,
+    })),
+  });
+  await expect(page.getByRole('region', { name: 'Current observation' }).locator('strong')).toHaveText('1');
+  await expect(page.locator('.events code')).toHaveText(['rep.completed']);
+  await expect(page.locator('.events li span')).toHaveText(['540 ms']);
+});

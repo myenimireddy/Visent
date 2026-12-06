@@ -1,5 +1,5 @@
 import type { EventProcessor } from './contracts.js';
-import { resetOnTrackingLoss, sequence } from './rules.js';
+import { resetOnTrackingLoss, sequence, sustained } from './rules.js';
 
 export type Arm = 'left' | 'right';
 export interface Landmark {
@@ -18,6 +18,8 @@ export interface CurlOptions {
   readonly flexed?: number;
   readonly maxGapMs?: number;
   readonly trackingGraceMs?: number;
+  /** How long an endpoint must be observed before the sequence advances. */
+  readonly confirmationMs?: number;
   readonly onPhase?: (phase: CurlPhase) => void;
 }
 
@@ -44,6 +46,7 @@ export function createCurlProcessor({
   flexed = 80,
   maxGapMs = 500,
   trackingGraceMs = 0,
+  confirmationMs = 0,
   onPhase,
 }: CurlOptions = {}): EventProcessor<number | null, CurlEvent> {
   if (!(0 <= flexed && flexed < extended && extended <= 180)) {
@@ -53,12 +56,22 @@ export function createCurlProcessor({
     throw new RangeError('Invalid curl tracking grace period');
   }
   const isExtended = (angle: number | null) => angle !== null && angle >= extended;
-  const movement = sequence<number | null>({
-    steps: [isExtended, angle => angle !== null && angle <= flexed, isExtended],
-    overlap: true,
-  });
+  const steps = [isExtended, (angle: number | null) => angle !== null && angle <= flexed, isExtended];
+  const movement = sequence({ steps, overlap: true });
+  const confirmation = sustained<boolean>(Boolean, confirmationMs);
   const tracked = (angle: number | null) => angle !== null && Number.isFinite(angle) && angle >= 0 && angle <= 180;
-  const rule = resetOnTrackingLoss(movement, tracked, maxGapMs);
+  const rule = resetOnTrackingLoss<number | null>({
+    reset() {
+      movement.reset();
+      confirmation.reset();
+    },
+    update(sample) {
+      const matches = steps[movement.nextStep]!(sample.value);
+      if (!confirmation.update({ timestamp: sample.timestamp, value: matches })) return false;
+      confirmation.reset();
+      return movement.update(sample);
+    },
+  }, tracked, maxGapMs);
   const phases = ['extend', 'curl', 'lower'] as const;
 
   let count = 0;
@@ -66,6 +79,7 @@ export function createCurlProcessor({
   return sample => {
     if (!tracked(sample.value)) {
       lostAt ??= sample.timestamp;
+      confirmation.reset();
       if (sample.timestamp - lostAt >= trackingGraceMs) rule.reset();
       onPhase?.('tracking-lost');
       return [];

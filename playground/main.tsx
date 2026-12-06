@@ -47,7 +47,7 @@ function App() {
     const process = settings.mode === 'motion'
       ? (sample: Sample<number | null>) => sample.value === null ? [] : motion({ ...sample, value: sample.value })
       : createCurlProcessor({ arm: settings.arm, ...curlRanges[settings.curlRange ?? 'full'],
-        trackingGraceMs: settings.trackingGraceMs, onPhase: setPhase });
+        trackingGraceMs: settings.trackingGraceMs, confirmationMs: settings.confirmationMs, onPhase: setPhase });
     const engine = new Engine<Input, number | null, MotionEvent | CurlEvent>({
       source, createDetector, createProcessor: () => record<number | null, MotionEvent | CurlEvent>(process, onObservation),
     });
@@ -102,7 +102,8 @@ function App() {
     if (!element) return;
     void withSession(async signal => {
       const capture: Trace = { version: 1, mode, arm, curlRange: mode === 'curl' ? curlRange : undefined,
-        trackingGraceMs: mode === 'curl' ? 250 : undefined, samples: [] };
+        trackingGraceMs: mode === 'curl' ? 250 : undefined,
+        confirmationMs: mode === 'curl' ? 100 : undefined, samples: [] };
       setTrace(undefined);
       setRecorded(0);
       setStatus(mode === 'curl' ? 'Loading pose model' : 'Waiting for camera');

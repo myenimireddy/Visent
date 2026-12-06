@@ -193,3 +193,24 @@ it('resets the generic rule when observations explicitly lose tracking', () => {
   expect([1, 0, 1].map((value, index) => rule.update({ timestamp: index * 100, value })))
     .toEqual([false, false, false]);
 });
+
+it('ignores brief angle reversals and counts once after a stable return to extension', () => {
+  const process = createCurlProcessor({ confirmationMs: 100 });
+  const samples = [
+    [0, 160], [100, 160],
+    [180, 75], [220, 75], [240, 103],
+    [310, 72], [410, 72],
+    [450, 155], [490, 155], [510, 76],
+    [600, 155], [700, 155],
+    [730, 77], [770, 77], [800, 155], [900, 155],
+  ] as const;
+  const events = samples.flatMap(([timestamp, value]) =>
+    process({ timestamp, value }).map(event => ({ ...event, timestamp })));
+  expect(events).toEqual([{ type: 'rep.completed', count: 1, arm: 'right', timestamp: 700 }]);
+});
+
+it('does not combine endpoint confirmation time across a tracking dropout', () => {
+  const process = createCurlProcessor({ trackingGraceMs: 250, confirmationMs: 100 });
+  const samples = [[0, 150], [100, 150], [150, 75], [220, null], [270, 75], [370, 150], [470, 150]] as const;
+  expect(samples.flatMap(([timestamp, value]) => process({ timestamp, value }))).toEqual([]);
+});
