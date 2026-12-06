@@ -1,0 +1,54 @@
+import type { EventProcessor } from './contracts.js';
+import { resetOnTrackingLoss, sequence } from './rules.js';
+
+export type Arm = 'left' | 'right';
+export interface Landmark {
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly visibility?: number;
+}
+export type CurlEvent = { readonly type: 'rep.completed'; readonly count: number; readonly arm: Arm };
+
+export interface CurlOptions {
+  readonly arm?: Arm;
+  readonly extended?: number;
+  readonly flexed?: number;
+  readonly maxGapMs?: number;
+}
+
+/** Computes elbow flexion from MediaPipe-compatible world landmark coordinates. */
+export function elbowAngle(landmarks: readonly Landmark[], arm: Arm, minVisibility = 0.6): number | null {
+  const offset = arm === 'left' ? 0 : 1;
+  const shoulder = landmarks[11 + offset];
+  const elbow = landmarks[13 + offset];
+  const wrist = landmarks[15 + offset];
+  if (!shoulder || !elbow || !wrist) return null;
+  if ([shoulder, elbow, wrist].some(point => !(point.visibility! >= minVisibility))) return null;
+
+  const upper = [shoulder.x - elbow.x, shoulder.y - elbow.y, shoulder.z - elbow.z] as const;
+  const lower = [wrist.x - elbow.x, wrist.y - elbow.y, wrist.z - elbow.z] as const;
+  const lengths = Math.hypot(...upper) * Math.hypot(...lower);
+  if (!(lengths > 0 && Number.isFinite(lengths))) return null;
+  const cosine = (upper[0] * lower[0] + upper[1] * lower[1] + upper[2] * lower[2]) / lengths;
+  return Math.acos(Math.max(-1, Math.min(1, cosine))) * 180 / Math.PI;
+}
+
+export function createCurlProcessor({
+  arm = 'right',
+  extended = 145,
+  flexed = 80,
+  maxGapMs = 500,
+}: CurlOptions = {}): EventProcessor<number | null, CurlEvent> {
+  if (!(0 <= flexed && flexed < extended && extended <= 180)) {
+    throw new RangeError('Invalid curl angle thresholds');
+  }
+  const isExtended = (angle: number | null) => angle !== null && angle >= extended;
+  const rule = resetOnTrackingLoss(sequence<number | null>({
+    steps: [isExtended, angle => angle !== null && angle <= flexed, isExtended],
+    overlap: true,
+  }), angle => angle !== null && Number.isFinite(angle) && angle >= 0 && angle <= 180, maxGapMs);
+
+  let count = 0;
+  return sample => rule.update(sample) ? [{ type: 'rep.completed', count: ++count, arm }] : [];
+}

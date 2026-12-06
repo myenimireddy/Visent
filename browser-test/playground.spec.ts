@@ -1,0 +1,84 @@
+import { expect, test } from '@playwright/test';
+
+test('replays motion and curls, imports JSON, and rejects invalid recordings', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Replay example' }).click();
+  await expect(page.locator('.events code')).toHaveText(['motion.ended', 'motion.started']);
+  await expect(page.locator('.events li span')).toHaveText(['540 ms', '180 ms']);
+
+  await page.getByRole('button', { name: 'Bicep curls' }).click();
+  await page.getByRole('button', { name: 'Replay example' }).click();
+  await expect(page.getByRole('region', { name: 'Current observation' })).toContainText('2');
+  await expect(page.locator('.events code')).toHaveText(['rep.completed', 'rep.completed']);
+
+  const input = page.getByLabel('Import JSON');
+  await input.setInputFiles({ name: 'invalid.json', mimeType: 'application/json', buffer: Buffer.from('{}') });
+  await expect(page.getByRole('alert')).toHaveText('Invalid Visent recording');
+  await input.setInputFiles({
+    name: 'motion.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({
+      version: 1, mode: 'motion', arm: 'right',
+      samples: [{ timestamp: 13, value: 0.5 }, { timestamp: 22, value: 0 }],
+    })),
+  });
+  await expect(page.locator('.events li span')).toHaveText(['22 ms', '13 ms']);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Export JSON' }).click();
+  expect((await download).suggestedFilename()).toBe('visent-motion.json');
+});
+
+test('processes a browser media stream, stops its track and replays the same observations', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 160;
+        canvas.height = 120;
+        const context = canvas.getContext('2d')!;
+        context.fillStyle = 'black';
+        context.fillRect(0, 0, 160, 120);
+        const stream = canvas.captureStream(25);
+        const videoTrack = stream.getVideoTracks()[0]!;
+        let color = 'black';
+        const change = setInterval(() => {
+          context.fillStyle = color;
+          context.fillRect(0, 0, 160, 120);
+        }, 40);
+        Object.assign(window, {
+          paintCamera: () => { color = 'white'; },
+          cameraTrackState: () => {
+            if (videoTrack.readyState === 'ended') clearInterval(change);
+            return videoTrack.readyState;
+          },
+        });
+        return stream;
+      },
+    });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect(page.getByRole('status')).toHaveText('Live');
+  await page.evaluate(() => Reflect.get(window, 'paintCamera')());
+  await expect(page.locator('.events code')).toHaveText(['motion.ended', 'motion.started']);
+
+  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await expect(page.getByRole('status')).toHaveText('Idle');
+  expect(await page.evaluate(() => Reflect.get(window, 'cameraTrackState')())).toBe('ended');
+  expect(await page.locator('video').evaluate(video => (video as HTMLVideoElement).srcObject)).toBeNull();
+  const timestamps = await page.locator('.events li span').allTextContents();
+  await page.getByRole('button', { name: 'Replay recording' }).click();
+  await expect(page.locator('.events li span')).toHaveText(timestamps);
+});
+
+test('shows denied camera permissions and leaves controls usable', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', {
+      value: () => Promise.reject(new DOMException('Camera access denied', 'NotAllowedError')),
+    });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start camera' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Camera access denied');
+  await expect(page.getByRole('button', { name: 'Start camera' })).toBeEnabled();
+});

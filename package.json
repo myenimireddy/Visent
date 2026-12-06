@@ -1,8 +1,7 @@
 {
   "name": "visent",
   "version": "0.1.0",
-  "private": true,
-  "description": "Typed events from local video observations",
+  "description": "Programmable browser camera events with local processing",
   "license": "MIT",
   "type": "module",
   "exports": {
@@ -16,14 +15,39 @@
   ],
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.playground.json",
     "test": "vitest run",
-    "coverage": "vitest run --coverage"
+    "coverage": "vitest run --coverage",
+    "dev": "node scripts/assets.mjs && vite playground",
+    "build:playground": "node scripts/assets.mjs && vite build playground",
+    "preview:playground": "vite preview playground",
+    "test:browser": "node scripts/assets.mjs --clips && playwright test",
+    "benchmark": "npm run build && node scripts/benchmark.mjs",
+    "prepack": "npm run build",
+    "verify:package": "node scripts/verify-package.mjs"
   },
   "devDependencies": {
+    "@mediapipe/tasks-vision": "0.10.32",
+    "@playwright/test": "1.65.2",
     "@types/node": "^24.0.0",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "@vitest/coverage-v8": "4.1.12",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "5.9.3",
+    "vite": "8.4.1",
     "vitest": "4.1.12"
-  }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/myenimireddy/Visent.git"
+  },
+  "keywords": [
+    "camera",
+    "motion-detection",
+    "events",
+    "computer-vision",
+    "typescript"
+  ]
 }
