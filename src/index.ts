@@ -10,6 +10,6 @@ export { createFrameDifferencer, createMotionScoreProcessor, createVideoMotionDe
 export type { MotionThresholds } from './browser-motion.js';
 export { passthrough, record, replay } from './replay.js';
 export { resetOnTrackingLoss, sequence, sustained } from './rules.js';
-export type { Rule, SequenceOptions } from './rules.js';
+export type { Rule, SequenceOptions, SequenceRule } from './rules.js';
 export { createCurlProcessor, elbowAngle } from './curl.js';
-export type { Arm, CurlEvent, CurlOptions, Landmark } from './curl.js';
+export type { Arm, CurlEvent, CurlOptions, CurlPhase, Landmark } from './curl.js';

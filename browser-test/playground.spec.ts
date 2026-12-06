@@ -5,6 +5,7 @@ test('replays motion and curls, imports JSON, and rejects invalid recordings', a
   await page.getByRole('button', { name: 'Replay example' }).click();
   await expect(page.locator('.events code')).toHaveText(['motion.ended', 'motion.started']);
   await expect(page.locator('.events li span')).toHaveText(['540 ms', '180 ms']);
+  await expect(page.locator('.events time')).toHaveCount(0);
 
   await page.getByRole('button', { name: 'Bicep curls' }).click();
   await page.getByRole('button', { name: 'Replay example' }).click();
@@ -17,11 +18,13 @@ test('replays motion and curls, imports JSON, and rejects invalid recordings', a
   await input.setInputFiles({
     name: 'motion.json', mimeType: 'application/json',
     buffer: Buffer.from(JSON.stringify({
-      version: 1, mode: 'motion', arm: 'right',
+      version: 1, mode: 'motion', arm: 'right', capturedAt: '2026-12-06T15:20:00.000Z',
       samples: [{ timestamp: 13, value: 0.5 }, { timestamp: 22, value: 0 }],
     })),
   });
   await expect(page.locator('.events li span')).toHaveText(['22 ms', '13 ms']);
+  await expect(page.locator('.events time').nth(0)).toHaveAttribute('datetime', '2026-12-06T15:20:00.009Z');
+  await expect(page.locator('.events time').nth(1)).toHaveAttribute('datetime', '2026-12-06T15:20:00.000Z');
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Export JSON' }).click();
   expect((await download).suggestedFilename()).toBe('visent-motion.json');
@@ -67,8 +70,11 @@ test('processes a browser media stream, stops its track and replays the same obs
   expect(await page.evaluate(() => Reflect.get(window, 'cameraTrackState')())).toBe('ended');
   expect(await page.locator('video').evaluate(video => (video as HTMLVideoElement).srcObject)).toBeNull();
   const timestamps = await page.locator('.events li span').allTextContents();
+  const dates = await page.locator('.events time').allTextContents();
+  expect(dates).toHaveLength(2);
   await page.getByRole('button', { name: 'Replay recording' }).click();
   await expect(page.locator('.events li span')).toHaveText(timestamps);
+  await expect(page.locator('.events time')).toHaveText(dates);
 });
 
 test('shows denied camera permissions and leaves controls usable', async ({ page }) => {
@@ -81,4 +87,28 @@ test('shows denied camera permissions and leaves controls usable', async ({ page
   await page.getByRole('button', { name: 'Start camera' }).click();
   await expect(page.getByRole('alert')).toHaveText('Camera access denied');
   await expect(page.getByRole('button', { name: 'Start camera' })).toBeEnabled();
+});
+
+test('explains why a narrower curl is waiting and preserves the selected range on replay', async ({ page }) => {
+  await page.goto('/');
+  const input = page.getByLabel('Import JSON');
+  const samples = [140, 105, 90, 105, 140].map((value, index) => ({ value, timestamp: index * 100 }));
+  const recording = { version: 1, mode: 'curl', arm: 'right', samples };
+
+  await input.setInputFiles({
+    name: 'full.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(recording)),
+  });
+  await expect(page.getByText('Extend your arm to 145° or more')).toBeVisible();
+  await expect(page.locator('.events code')).toHaveCount(0);
+
+  await input.setInputFiles({
+    name: 'shorter.json', mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify({ ...recording, curlRange: 'shorter' })),
+  });
+  await expect(page.getByLabel('Range')).toHaveValue('shorter');
+  await expect(page.locator('.events code')).toHaveText(['rep.completed']);
+  await page.getByLabel('Range').selectOption('full');
+  await page.getByRole('button', { name: 'Replay recording' }).click();
+  await expect(page.getByLabel('Range')).toHaveValue('shorter');
+  await expect(page.locator('.events li span')).toHaveText(['400 ms']);
 });
